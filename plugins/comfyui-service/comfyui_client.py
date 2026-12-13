@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 # Vendored from gimp-setup (github.com/diegochagas/gimp-setup,
 # assets/plug-ins/comfyui/comfyui_client.py at a4fc462), MIT License,
-# Copyright (c) 2026. Unchanged: GIMPhoto's Generative Fill and
-# Generate Image use its tuned FLUX.2 klein / Qwen-Image-Edit graphs; the
-# address is passed in (GIMPhoto's gimphoto-comfyui parasite), so its own
-# lookup in ~/.config/PhotoGIMP is not used.
+# Copyright (c) 2026. GIMPhoto's Generative Fill and Generate Image use its
+# tuned FLUX.2 klein / Qwen-Image-Edit graphs; the address is passed in
+# (GIMPhoto's gimphoto-comfyui parasite), so its own lookup in
+# ~/.config/PhotoGIMP is not used. Changed here since (do not re-copy from
+# gimp-setup over it): Qwen-Image 2.1 graphs and the "qwen" model choice
+# (_resolve_model), 2026-12-13.
 """ComfyUI client shared by the gimp-setup AI plug-ins (fully local AI).
 
 Runs mask-based inpainting and text-to-image on a local ComfyUI server
@@ -1088,9 +1090,14 @@ def _round16(value):
     return max(MIN_SIDE, int(round(value / 16.0)) * 16)
 
 
-def work_size(width, height):
-    """Size the model works at: ~1 MP, multiples of 16, same aspect."""
+def work_size(width, height, model=None):
+    """Size the model works at: ~1 MP, same aspect, sides multiples of 16
+    (32 for Qwen-Image 2.1, which resizes its reference image to multiples
+    of 32: the latent must have the reference's size or the edit shifts)."""
     scale = min((WORK_PIXELS / float(width * height)) ** 0.5, MAX_UPSCALE)
+    if model == "qwen21":
+        return (max(MIN_SIDE, int(round(width * scale / 32.0)) * 32),
+                max(MIN_SIDE, int(round(height * scale / 32.0)) * 32))
     return _round16(width * scale), _round16(height * scale)
 
 
@@ -1136,7 +1143,7 @@ def inpaint(model, image_png, mask_png, prompt, url=None, progress=None,
             if number:   # the next side continues the sides done so far
                 image_name = _upload(url, "image.png", image_png)
             out_w, out_h = (crop[2], crop[3]) if crop else (width, height)
-            work_w, work_h = work_size(out_w, out_h)
+            work_w, work_h = work_size(out_w, out_h, model)
             graph = _inpaint_graph(url, model, image_name, mask_name, text,
                                    work_w, work_h, out_w, out_h, crop=crop)
             image_png = _run(url, graph, progress, timeout)["out"]
@@ -1144,7 +1151,7 @@ def inpaint(model, image_png, mask_png, prompt, url=None, progress=None,
 
     crop = fill_crop(mask_png, width, height) if prompt else None
     out_w, out_h = (crop[2], crop[3]) if crop else (width, height)
-    work_w, work_h = work_size(out_w, out_h)
+    work_w, work_h = work_size(out_w, out_h, model)
     grow = FILL_GROW if prompt else MASK_GROW
 
     def run(see_through, check=None):
@@ -1235,7 +1242,7 @@ def restore(model, image_png, burns=False, url=None, progress=None,
     model = _resolve_model(url, model)
     width, height = png_size(image_png)
     image_name = _upload(url, "restore.png", image_png)
-    work_w, work_h = work_size(width, height)
+    work_w, work_h = work_size(width, height, model)
     prompt = BURN_PROMPT if burns else RESTORE_PROMPT
     graph = _edit_graph(url, model, image_name, prompt, work_w, work_h,
                         width, height)

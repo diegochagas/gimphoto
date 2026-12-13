@@ -88,5 +88,16 @@ class Qwen21GraphTest(unittest.TestCase):
                 client._model_nodes(URL, "qwen21")
 
 
+class WorkSizeTest(unittest.TestCase):
+    def test_qwen21_sides_are_multiples_of_32(self):
+        # 1104x944 at 16 px steps: the reference would be resized to other sides
+        for size in ((1104, 944), (3000, 2000), (333, 777)):
+            width, height = client.work_size(*size, model="qwen21")
+            self.assertEqual((width % 32, height % 32), (0, 0), size)
+
+    def test_other_models_keep_16_px_steps(self):
+        self.assertEqual(client.work_size(1104, 944), (1104, 944))
+
+
 if __name__ == "__main__":
     unittest.main()

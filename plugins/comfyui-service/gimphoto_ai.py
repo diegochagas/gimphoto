@@ -24,7 +24,10 @@ def backend():
     if parasite is None:
         # a run without a user interface (scripts): the AI server when one
         # is set, else the usual local address
-        remote = service.remote_url(os.environ)
+        try:
+            remote = service.remote_url(os.environ)
+        except ValueError as e:
+            raise api.ComfyUIError(str(e)) from e
         return ("remote", remote) if remote else ("unknown", DEFAULT_URL)
     info = json.loads(bytes(parasite.get_data()).decode())
     return info.get("state", "unknown"), info.get("url", DEFAULT_URL)
