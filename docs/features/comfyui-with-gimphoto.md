@@ -67,6 +67,26 @@ comes from the service (`--port` of its command, 8188 by default).
     starts and stops in systemd's journal, because a batch run that started
     it would also stop it on quit.
 
+## ComfyUI on another machine
+
+The AI tools can use a ComfyUI on an AI server instead of the local
+service. Give GIMPhoto its address:
+
+```
+flatpak override --user --env=GIMPHOTO_COMFYUI_URL=http://<server>:8188 io.github.diegochagas.GIMPhoto
+```
+
+The address can carry a path, for a ComfyUI behind a proxy that starts it
+on demand (llama-swap's `/upstream/<name>`). With it set, GIMPhoto neither
+starts nor stops the local `comfyui` service, and a server that does not
+answer is reported as such. `flatpak override --user
+--unset-env=GIMPHOTO_COMFYUI_URL io.github.diegochagas.GIMPhoto` goes back
+to the local one. The model files must be in the server's ComfyUI.
+
+**Tests:** `tests/test_comfyui_service.py` (the address and the state the
+tools are told), `tests/test_comfyui_client_qwen21.py` (which Qwen model
+is used and its graphs).
+
 ## Limits
 
 - If GIMPhoto crashes, or is killed, ComfyUI keeps running: stop it with

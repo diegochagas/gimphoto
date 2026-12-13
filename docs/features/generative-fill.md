@@ -17,8 +17,13 @@ Photoshop's **Edit › Generative Fill** and **Edit › Generate Image**:
 
 A local AI model on this computer does it (no account, nothing uploaded),
 on the local ComfyUI:
-- **Qwen-Image-Edit**, the default for Generative Fill: objects with real
-  shading and shadows, about a minute per variation on a 6 GB GPU;
+- **Qwen-Image**, the default for Generative Fill: objects with real
+  shading and shadows. It uses Qwen-Image 2.1 (turbo, 8 steps) when
+  ComfyUI has its files, else Qwen-Image-Edit 2511: about 15–35 s per
+  variation on a 24 GB GPU, about a minute for Qwen-Image-Edit on a 6 GB
+  one. On the same fill, removal, text cleaning and photo repair jobs,
+  2.1 kept the scene intact where Qwen-Image-Edit 2511 doubled a bench
+  back, left text marks and reshaped a face;
 - **FLUX.2 klein**, in the window's model menu: about 15 s per variation,
   flatter results. It also completes images and makes Generate Image's
   pictures.

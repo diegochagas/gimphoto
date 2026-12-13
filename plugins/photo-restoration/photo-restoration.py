@@ -250,7 +250,7 @@ def run(procedure, run_mode, image, drawables, config, data):
 def add_model_argument(procedure, flags):
     model = Gimp.Choice.new()
     model.add("klein", 0, "FLUX.2 klein (local, fast)", "")
-    model.add("qwen", 1, "Qwen-Image-Edit (local, slower)", "")
+    model.add("qwen", 1, "Qwen-Image (local, slower)", "")
     procedure.add_choice_argument("model", "_Model", "Local AI model to use", model, "klein", flags)
 
 

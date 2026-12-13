@@ -5,6 +5,7 @@
 # file speaks to it.
 
 import json
+import os
 
 from gi.repository import Gimp
 
@@ -21,8 +22,10 @@ def backend():
     except Exception:
         parasite = None
     if parasite is None:
-        # a run without a user interface (scripts): try the usual address
-        return "unknown", DEFAULT_URL
+        # a run without a user interface (scripts): the AI server when one
+        # is set, else the usual local address
+        remote = service.remote_url(os.environ)
+        return ("remote", remote) if remote else ("unknown", DEFAULT_URL)
     info = json.loads(bytes(parasite.get_data()).decode())
     return info.get("state", "unknown"), info.get("url", DEFAULT_URL)
 
@@ -36,6 +39,11 @@ def wait_ready(state, url, what, waiting=None):
     if state == "missing" and not api.is_up(url):
         raise api.ComfyUIError(api.missing_message(what))
     if not api.wait_until_up(url, progress=waiting):
+        if state == "remote":
+            raise api.ComfyUIError(
+                f"The AI server (ComfyUI at {url}) is not answering. Check that the server is on, "
+                f"or unset {service.REMOTE_ENV} to use the local ComfyUI"
+            )
         raise api.ComfyUIError(
             f"The local AI (ComfyUI at {url}) is not answering. It starts with GIMPhoto; "
             "if it does not, see: systemctl --user status comfyui"

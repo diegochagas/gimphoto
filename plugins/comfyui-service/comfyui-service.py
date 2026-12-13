@@ -104,7 +104,11 @@ class ComfyuiService(Gimp.PlugIn):
         try:
             # GIMPHOTO_COMFYUI=off: a GUI run that does not need ComfyUI
             # (scripts/smoke) leaves it alone too
-            if Gimp.wm_class() and os.environ.get("GIMPHOTO_COMFYUI") != "off":
+            remote = cs.remote_url(os.environ)
+            if remote:
+                # an AI server: nothing to start here, nothing to stop on quit
+                publish(cs.describe_remote(remote))
+            elif Gimp.wm_class() and os.environ.get("GIMPHOTO_COMFYUI") != "off":
                 self.start()
         except Exception as e:
             # no systemd user bus (another desktop, no permission): the AI
