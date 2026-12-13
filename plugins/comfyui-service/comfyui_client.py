@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 # Vendored from gimp-setup (github.com/diegochagas/gimp-setup,
 # assets/plug-ins/comfyui/comfyui_client.py at a4fc462), MIT License,
-# Copyright (c) 2026. Unchanged: GIMPhoto's Generative Fill and
-# Generate Image use its tuned FLUX.2 klein / Qwen-Image-Edit graphs; the
-# address is passed in (GIMPhoto's gimphoto-comfyui parasite), so its own
-# lookup in ~/.config/PhotoGIMP is not used.
+# Copyright (c) 2026. GIMPhoto's Generative Fill and Generate Image use its
+# tuned FLUX.2 klein / Qwen-Image-Edit graphs; the address is passed in
+# (GIMPhoto's gimphoto-comfyui parasite), so its own lookup in
+# ~/.config/PhotoGIMP is not used. Changed here since (do not re-copy from
+# gimp-setup over it): Qwen-Image 2.1 graphs and the "qwen" model choice
+# (_resolve_model), 2026-12-13.
 """ComfyUI client shared by the gimp-setup AI plug-ins (fully local AI).
 
 Runs mask-based inpainting and text-to-image on a local ComfyUI server
 with one of two edit models:
 
     klein   FLUX.2 klein (distilled, 4 steps)             fast
-    qwen    Qwen-Image-Edit + Lightning 4-step LoRA        slower, follows
-                                                           prompts better
+    qwen    Qwen-Image 2.1 turbo when installed, else      slower, follows
+            Qwen-Image-Edit + Lightning 4-step LoRA        prompts better
 
 Pure standard library and no GIMP imports, so the same file is installed
 next to every ComfyUI plug-in (Generative Fill, AI Remove Selection and
@@ -63,8 +65,14 @@ SERVICE = "comfyui"     # systemd user unit written by local-ai-setup
 
 MODELS = {
     "klein": "FLUX.2 klein",
-    "qwen": "Qwen-Image-Edit",
+    "qwen": "Qwen-Image",
+    "qwen21": "Qwen-Image 2.1",
 }
+
+# Qwen-Image 2.1 turbo's 8-step schedule, from ComfyUI's official
+# image_qwen_image_2_1_turbo_image_edit template.
+QWEN21_SIGMAS = ("1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, "
+                 "0.704534, 0.414568, 0")
 
 # The models work at about 1 megapixel. Small regions are enlarged (at
 # most MAX_UPSCALE times) because tiny inputs come back mushy.
@@ -385,6 +393,22 @@ VAE_LOADERS = [("VAELoader", "vae_name")]
 LORA_LOADERS = [("LoraLoaderModelOnly", "lora_name")]
 
 
+def _resolve_model(url, model):
+    """"qwen" means the best Qwen model the server has: Qwen-Image 2.1 when
+    its files are installed (it beat Qwen-Image-Edit 2511 at fill, remove,
+    text cleaning and photo restore, at about the same speed), else
+    Qwen-Image-Edit. Other names are returned as they are."""
+    if model != "qwen":
+        return model
+    try:
+        _model_nodes(url, "qwen21")
+    except ComfyUIError as e:
+        if "not reachable" in str(e):
+            raise
+        return "qwen"
+    return "qwen21"
+
+
 def _model_nodes(url, model):
     """Loader nodes for `model`: returns (graph, model_ref, clip_ref, vae_ref)."""
     if model == "klein":
@@ -407,6 +431,14 @@ def _model_nodes(url, model):
         _, lora = _find(url, LORA_LOADERS, r"qwen.*image.*edit.*lightning.*4step",
                         "Qwen-Image-Edit Lightning 4-step LoRA",
                         "COMFYUI_QWEN_LORA")
+        clip_type = "qwen_image"
+    elif model == "qwen21":
+        unet_node, unet = _find(url, UNET_LOADERS, r"qwen.?image.?2\.?1",
+                                "Qwen-Image 2.1", "COMFYUI_QWEN21_UNET")
+        _, clip = _find(url, CLIP_LOADERS, r"qwen.?3.?vl.?8b",
+                        "Qwen-Image 2.1 text encoder", "COMFYUI_QWEN21_CLIP")
+        _, vae = _find(url, VAE_LOADERS, r"qwen.?image.?2\.?1.?vae",
+                       "Qwen-Image 2.1 VAE", "COMFYUI_QWEN21_VAE")
         clip_type = "qwen_image"
     else:
         raise ComfyUIError("Unknown ComfyUI model: %s" % model)
@@ -431,17 +463,45 @@ def _model_nodes(url, model):
                          "inputs": {"model": ["cfgnorm", 0], "lora_name": lora,
                                     "strength_model": 1.0}}
         model_ref = ["lora", 0]
+    if model == "qwen21":
+        graph["cache"] = {"class_type": "QwenImage21Cache", "inputs": {
+            "model": model_ref, "device": "auto", "dtype": "default"}}
+        model_ref = ["cache", 0]
     return graph, model_ref, ["clip", 0], ["vae", 0]
 
 
 # ------------------------------------------------------------------- graphs
+
+def _qwen21_conditioning(clip, vae, reference, prompt):
+    """Qwen-Image 2.1 edit conditioning: one node gives the positive (0) and
+    negative (1) conditioning with `reference` spliced in at its own size."""
+    return {"cond": {"class_type": "TextEncodeQwenImage21", "inputs": {
+        "clip": clip, "vae": vae, "images.image_1": reference,
+        "prompt": prompt, "negative_prompt": "", "resolution": 0}}}
+
 
 def _seed():
     return random.randint(0, 2 ** 48)
 
 
 def _sampler_nodes(model, model_ref, positive, negative, latent, width, height):
-    """Distilled 4-step sampling; the result latent is node "sampled"."""
+    """Distilled sampling (4 steps, Qwen-Image 2.1 turbo 8); the result
+    latent is node "sampled"."""
+    if model == "qwen21":
+        return {
+            "noise": {"class_type": "RandomNoise", "inputs": {"noise_seed": _seed()}},
+            "guider": {"class_type": "CFGGuider", "inputs": {
+                "model": model_ref, "positive": positive,
+                "negative": negative, "cfg": 1.0}},
+            "ksel": {"class_type": "KSamplerSelect",
+                     "inputs": {"sampler_name": "euler"}},
+            "sigmas": {"class_type": "ManualSigmas",
+                       "inputs": {"sigmas": QWEN21_SIGMAS}},
+            "sampled": {"class_type": "SamplerCustomAdvanced", "inputs": {
+                "noise": ["noise", 0], "guider": ["guider", 0],
+                "sampler": ["ksel", 0], "sigmas": ["sigmas", 0],
+                "latent_image": latent}},
+        }
     if model == "qwen":
         return {
             "sampled": {"class_type": "KSampler", "inputs": {
@@ -599,7 +659,11 @@ def _inpaint_graph(url, model, image_name, mask_name, prompt,
         "start": {"class_type": "SetLatentNoiseMask", "inputs": {
             "samples": ["ref_latent", 0], "mask": ["mask", 0]}},
     })
-    if model == "qwen":
+    positive, negative = ["pos", 0], ["neg", 0]
+    if model == "qwen21":
+        graph.update(_qwen21_conditioning(clip, vae, reference, prompt))
+        positive, negative = ["cond", 0], ["cond", 1]
+    elif model == "qwen":
         for key, text in (("pos_txt", prompt), ("neg_txt", "")):
             graph[key] = {"class_type": "TextEncodeQwenImageEditPlus", "inputs": {
                 "clip": clip, "vae": vae, "image1": reference,
@@ -618,7 +682,7 @@ def _inpaint_graph(url, model, image_name, mask_name, prompt,
             graph[key] = {"class_type": "ReferenceLatent", "inputs": {
                 "conditioning": [src, 0], "latent": ["ref_latent", 0]}}
 
-    graph.update(_sampler_nodes(model, model_ref, ["pos", 0], ["neg", 0],
+    graph.update(_sampler_nodes(model, model_ref, positive, negative,
                                 ["start", 0], work_w, work_h))
     graph.update({
         "decoded": {"class_type": "VAEDecode",
@@ -659,7 +723,12 @@ def _edit_graph(url, model, image_name, prompt, work_w, work_h, out_w, out_h):
         "ref_latent": {"class_type": "VAEEncode",
                        "inputs": {"pixels": ["img", 0], "vae": vae}},
     })
-    if model == "qwen":
+    positive, negative = ["pos", 0], ["neg", 0]
+    if model == "qwen21":
+        graph.update(_qwen21_conditioning(clip, vae, ["img", 0], prompt))
+        positive, negative = ["cond", 0], ["cond", 1]
+        latent = ["ref_latent", 0]
+    elif model == "qwen":
         for key, text in (("pos_txt", prompt), ("neg_txt", "")):
             graph[key] = {"class_type": "TextEncodeQwenImageEditPlus", "inputs": {
                 "clip": clip, "vae": vae, "image1": ["img", 0],
@@ -681,7 +750,7 @@ def _edit_graph(url, model, image_name, prompt, work_w, work_h, out_w, out_h):
         graph["empty"] = {"class_type": "EmptyFlux2LatentImage", "inputs": {
             "width": work_w, "height": work_h, "batch_size": 1}}
         latent = ["empty", 0]
-    graph.update(_sampler_nodes(model, model_ref, ["pos", 0], ["neg", 0],
+    graph.update(_sampler_nodes(model, model_ref, positive, negative,
                                 latent, work_w, work_h))
     graph.update({
         "decoded": {"class_type": "VAEDecode",
@@ -1021,9 +1090,14 @@ def _round16(value):
     return max(MIN_SIDE, int(round(value / 16.0)) * 16)
 
 
-def work_size(width, height):
-    """Size the model works at: ~1 MP, multiples of 16, same aspect."""
+def work_size(width, height, model=None):
+    """Size the model works at: ~1 MP, same aspect, sides multiples of 16
+    (32 for Qwen-Image 2.1, which resizes its reference image to multiples
+    of 32: the latent must have the reference's size or the edit shifts)."""
     scale = min((WORK_PIXELS / float(width * height)) ** 0.5, MAX_UPSCALE)
+    if model == "qwen21":
+        return (max(MIN_SIDE, int(round(width * scale / 32.0)) * 32),
+                max(MIN_SIDE, int(round(height * scale / 32.0)) * 32))
     return _round16(width * scale), _round16(height * scale)
 
 
@@ -1048,6 +1122,7 @@ def inpaint(model, image_png, mask_png, prompt, url=None, progress=None,
     the input's own.
     """
     url = get_url(url)
+    model = _resolve_model(url, model)
     width, height = png_size(image_png)
     if mode not in MODES:
         raise ComfyUIError("Unknown inpaint mode: %s" % mode)
@@ -1068,7 +1143,7 @@ def inpaint(model, image_png, mask_png, prompt, url=None, progress=None,
             if number:   # the next side continues the sides done so far
                 image_name = _upload(url, "image.png", image_png)
             out_w, out_h = (crop[2], crop[3]) if crop else (width, height)
-            work_w, work_h = work_size(out_w, out_h)
+            work_w, work_h = work_size(out_w, out_h, model)
             graph = _inpaint_graph(url, model, image_name, mask_name, text,
                                    work_w, work_h, out_w, out_h, crop=crop)
             image_png = _run(url, graph, progress, timeout)["out"]
@@ -1076,7 +1151,7 @@ def inpaint(model, image_png, mask_png, prompt, url=None, progress=None,
 
     crop = fill_crop(mask_png, width, height) if prompt else None
     out_w, out_h = (crop[2], crop[3]) if crop else (width, height)
-    work_w, work_h = work_size(out_w, out_h)
+    work_w, work_h = work_size(out_w, out_h, model)
     grow = FILL_GROW if prompt else MASK_GROW
 
     def run(see_through, check=None):
@@ -1164,9 +1239,10 @@ def restore(model, image_png, burns=False, url=None, progress=None,
     painted over. Returns PNG bytes of the image's size. The caller keeps
     only the pixels that changed (the damage) — see ai-restore-photo."""
     url = get_url(url)
+    model = _resolve_model(url, model)
     width, height = png_size(image_png)
     image_name = _upload(url, "restore.png", image_png)
-    work_w, work_h = work_size(width, height)
+    work_w, work_h = work_size(width, height, model)
     prompt = BURN_PROMPT if burns else RESTORE_PROMPT
     graph = _edit_graph(url, model, image_name, prompt, work_w, work_h,
                         width, height)

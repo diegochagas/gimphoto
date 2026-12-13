@@ -18,6 +18,12 @@ SERVICE_INTERFACE = "org.freedesktop.systemd1.Service"
 # global parasite where the other plug-ins (the AI tools) read what was found
 PARASITE = "gimphoto-comfyui"
 
+# A ComfyUI on another machine (an AI server): its address in this variable
+# replaces the local service, which is then neither started nor stopped.
+# Set it for the Flatpak with:
+#   flatpak override --user --env=GIMPHOTO_COMFYUI_URL=<url> io.github.diegochagas.GIMPhoto
+REMOTE_ENV = "GIMPHOTO_COMFYUI_URL"
+
 # ActiveState values in which the service needs no start
 RUNNING_STATES = ("active", "activating", "reloading")
 
@@ -54,3 +60,22 @@ def describe(load_state, active_state, started, port):
     if load_state != "loaded":
         return {"state": "missing", "install": "local-ai-setup (github.com/diegochagas/local-ai-setup)"}
     return {"state": "started" if started else "running", "url": url_for(port), "active": active_state}
+
+
+def remote_url(environ):
+    """The address in REMOTE_ENV without a trailing slash, None when unset.
+
+    >>> remote_url({"GIMPHOTO_COMFYUI_URL": "http://ai-box:8188/"})
+    'http://ai-box:8188'
+    """
+    url = (environ.get(REMOTE_ENV) or "").strip().rstrip("/")
+    if not url:
+        return None
+    if not url.startswith(("http://", "https://")):
+        raise ValueError(f"{REMOTE_ENV} must be an http:// or https:// address, got {url!r}")
+    return url
+
+
+def describe_remote(url):
+    """PARASITE contents for a ComfyUI on another machine (state "remote")."""
+    return {"state": "remote", "url": url}

@@ -68,5 +68,22 @@ class DescribeTest(unittest.TestCase):
         self.assertEqual(cs.describe("loaded", "active", False, 8188)["state"], "running")
 
 
+class RemoteTest(unittest.TestCase):
+    def test_unset_means_the_local_service(self):
+        self.assertIsNone(cs.remote_url({}))
+        self.assertIsNone(cs.remote_url({cs.REMOTE_ENV: "  "}))
+
+    def test_address_loses_its_trailing_slash(self):
+        url = cs.remote_url({cs.REMOTE_ENV: " http://ai-box:8081/upstream/comfyui/ "})
+        self.assertEqual(url, "http://ai-box:8081/upstream/comfyui")
+
+    def test_a_bare_host_is_refused_with_the_value(self):
+        with self.assertRaisesRegex(ValueError, "ai-box:8188"):
+            cs.remote_url({cs.REMOTE_ENV: "ai-box:8188"})
+
+    def test_remote_state_for_the_ai_tools(self):
+        self.assertEqual(cs.describe_remote("https://ai-box"), {"state": "remote", "url": "https://ai-box"})
+
+
 if __name__ == "__main__":
     unittest.main()

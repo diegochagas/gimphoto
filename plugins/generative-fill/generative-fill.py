@@ -92,7 +92,7 @@ PARASITE_FLAGS = Gimp.PARASITE_PERSISTENT | Gimp.PARASITE_UNDOABLE
 KEEP_VARIATIONS = 12
 VARIATIONS = 3
 MODELS = (
-    ("qwen", "Qwen-Image-Edit: best results, about 1 min per variation"),
+    ("qwen", "Qwen-Image: best results, about 30 s per variation"),
     ("klein", "FLUX.2 klein: fast, about 15 s per variation"),
 )
 # Share of the selection that must be empty (transparent or off the
@@ -1141,9 +1141,7 @@ class GenerativeFill(Gimp.PlugIn):
         flags = GObject.ParamFlags.READWRITE
         procedure.add_string_argument("prompt", "Prompt", "What to generate", "", flags)
         if fill:
-            procedure.add_string_argument(
-                "model", "Model", "qwen (Qwen-Image-Edit) or klein (FLUX.2 klein)", "qwen", flags
-            )
+            procedure.add_string_argument("model", "Model", "qwen (Qwen-Image) or klein (FLUX.2 klein)", "qwen", flags)
         return procedure
 
     def content_aware_procedure(self, name):
