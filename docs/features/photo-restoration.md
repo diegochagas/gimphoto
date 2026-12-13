@@ -45,8 +45,10 @@ The print is generated with the local FLUX.2 klein model.
    it.
 2. *Filters › Neural Filters › Photo Restoration…*
 3. Choose:
-   - **Model:** FLUX.2 klein (fast) or Qwen-Image-Edit (slower; better on
-     chemical burns, but it tends to repaint faces);
+   - **Model:** FLUX.2 klein (fast) or Qwen-Image (slower; better on
+     chemical burns). Qwen-Image uses Qwen-Image 2.1 when ComfyUI has its
+     files, which keeps faces closer than Qwen-Image-Edit 2511 (that one
+     tends to repaint them);
    - **Damage:** blotches, flakes, stains, scratches, specks; or chemical
      burns (gold/orange flakes, rusty blotches);
    - **Sensitivity threshold:** how much the model must have changed a spot

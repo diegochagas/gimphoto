@@ -83,6 +83,13 @@ answer is reported as such. `flatpak override --user
 --unset-env=GIMPHOTO_COMFYUI_URL io.github.diegochagas.GIMPhoto` goes back
 to the local one. The model files must be in the server's ComfyUI.
 
+The bin removed with Generative Fill (empty prompt, Qwen-Image 2.1) by a
+ComfyUI on an AI server:
+
+| Before | After |
+|---|---|
+| ![A park bench with a green bin beside it](../images/comfyui-remote-fill-before.png) | ![The same bench, the bin replaced by grass and trees](../images/comfyui-remote-fill.png) |
+
 **Tests:** `tests/test_comfyui_service.py` (the address and the state the
 tools are told), `tests/test_comfyui_client_qwen21.py` (which Qwen model
 is used and its graphs).
