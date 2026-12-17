@@ -1139,18 +1139,20 @@ def inpaint(model, image_png, mask_png, prompt, url=None, progress=None,
         False: FILL_PROMPT.format(prompt=prompt) if prompt else REMOVE_PROMPT,
         True: EDIT_PROMPT.format(prompt=prompt) if prompt else CLEAN_PROMPT,
     }
-    image_name = _upload(url, "image.png", image_png)
-    mask_name = _upload(url, "mask.png", mask_png)
+
+    def uploads():
+        """The picture as it is now and the mask, sent again for every pass:
+        ComfyUI may be restarted between two (llama-swap), which empties
+        its temp folder."""
+        return _upload(url, "image.png", image_png), _upload(url, "mask.png", mask_png)
 
     if prompt and mode == "auto" and CONTINUE_WORDS.search(prompt):
         text = OUTPAINT_PROMPT.format(prompt=prompt)
         strips = outpaint_strips(mask_png, width, height) or [None]
-        for number, crop in enumerate(strips):
-            if number:   # the next side continues the sides done so far
-                image_name = _upload(url, "image.png", image_png)
+        for crop in strips:   # the next side continues the sides done so far
             out_w, out_h = (crop[2], crop[3]) if crop else (width, height)
             work_w, work_h = work_size(out_w, out_h, model)
-            graph = _inpaint_graph(url, model, image_name, mask_name, text,
+            graph = _inpaint_graph(url, model, *uploads(), text,
                                    work_w, work_h, out_w, out_h, crop=crop)
             image_png = _run(url, graph, progress, timeout)["out"]
         return image_png
@@ -1161,7 +1163,7 @@ def inpaint(model, image_png, mask_png, prompt, url=None, progress=None,
     grow = FILL_GROW if prompt else MASK_GROW
 
     def run(see_through, check=None):
-        graph = _inpaint_graph(url, model, image_name, mask_name,
+        graph = _inpaint_graph(url, model, *uploads(),
                                texts[see_through], work_w, work_h,
                                out_w, out_h, see_through, check, crop, grow)
         return _run(url, graph, progress, timeout)
