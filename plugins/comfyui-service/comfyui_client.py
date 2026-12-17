@@ -6,7 +6,8 @@
 # (GIMPhoto's gimphoto-comfyui parasite), so its own lookup in
 # ~/.config/PhotoGIMP is not used. Changed here since (do not re-copy from
 # gimp-setup over it): Qwen-Image 2.1 graphs and the "qwen" model choice
-# (_resolve_model), 2026-12-13.
+# (_resolve_model), 2026-12-13; every upload under its own name (_upload),
+# 2026-12-17.
 """ComfyUI client shared by the gimp-setup AI plug-ins (fully local AI).
 
 Runs mask-based inpainting and text-to-image on a local ComfyUI server
@@ -326,17 +327,21 @@ def _post_json(url, payload, timeout=60):
 
 
 def _upload(url, name, png_bytes):
-    """Upload a PNG into ComfyUI's input folder; returns its LoadImage name.
+    """Upload a PNG into ComfyUI's temp folder; returns its LoadImage name,
+    such as "gimp-setup/<unique>-image.png [temp]".
 
-    Fixed names are overwritten on every run (LoadImage re-reads a file
-    whose content changed), so the input folder does not fill up.
+    ComfyUI reads the file when the job starts: under a fixed name, two
+    programs at work got each other's picture (seen 2026-12-17), so every
+    upload has its own name. The temp folder is emptied whenever ComfyUI
+    starts, so they do not pile up as they would in the input folder.
     """
     boundary = uuid.uuid4().hex
+    name = "%s-%s" % (uuid.uuid4().hex, name)
     fields = (
         "--%s\r\nContent-Disposition: form-data; name=\"subfolder\"\r\n\r\n"
         "gimp-setup\r\n"
-        "--%s\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\n"
-        "true\r\n"
+        "--%s\r\nContent-Disposition: form-data; name=\"type\"\r\n\r\n"
+        "temp\r\n"
         "--%s\r\nContent-Disposition: form-data; name=\"image\"; "
         "filename=\"%s\"\r\nContent-Type: image/png\r\n\r\n"
         % (boundary, boundary, boundary, name)
@@ -345,9 +350,10 @@ def _upload(url, name, png_bytes):
     reply = json.loads(_request(
         url + "/upload/image", body,
         {"Content-Type": "multipart/form-data; boundary=" + boundary}))
+    path = reply["name"]
     if reply.get("subfolder"):
-        return "%s/%s" % (reply["subfolder"], reply["name"])
-    return reply["name"]
+        path = "%s/%s" % (reply["subfolder"], path)
+    return path + " [temp]" if reply.get("type") == "temp" else path
 
 
 # ------------------------------------------------------------ model discovery
@@ -1133,18 +1139,20 @@ def inpaint(model, image_png, mask_png, prompt, url=None, progress=None,
         False: FILL_PROMPT.format(prompt=prompt) if prompt else REMOVE_PROMPT,
         True: EDIT_PROMPT.format(prompt=prompt) if prompt else CLEAN_PROMPT,
     }
-    image_name = _upload(url, "image.png", image_png)
-    mask_name = _upload(url, "mask.png", mask_png)
+
+    def uploads():
+        """The picture as it is now and the mask, sent again for every pass:
+        ComfyUI may be restarted between two (llama-swap), which empties
+        its temp folder."""
+        return _upload(url, "image.png", image_png), _upload(url, "mask.png", mask_png)
 
     if prompt and mode == "auto" and CONTINUE_WORDS.search(prompt):
         text = OUTPAINT_PROMPT.format(prompt=prompt)
         strips = outpaint_strips(mask_png, width, height) or [None]
-        for number, crop in enumerate(strips):
-            if number:   # the next side continues the sides done so far
-                image_name = _upload(url, "image.png", image_png)
+        for crop in strips:   # the next side continues the sides done so far
             out_w, out_h = (crop[2], crop[3]) if crop else (width, height)
             work_w, work_h = work_size(out_w, out_h, model)
-            graph = _inpaint_graph(url, model, image_name, mask_name, text,
+            graph = _inpaint_graph(url, model, *uploads(), text,
                                    work_w, work_h, out_w, out_h, crop=crop)
             image_png = _run(url, graph, progress, timeout)["out"]
         return image_png
@@ -1155,7 +1163,7 @@ def inpaint(model, image_png, mask_png, prompt, url=None, progress=None,
     grow = FILL_GROW if prompt else MASK_GROW
 
     def run(see_through, check=None):
-        graph = _inpaint_graph(url, model, image_name, mask_name,
+        graph = _inpaint_graph(url, model, *uploads(),
                                texts[see_through], work_w, work_h,
                                out_w, out_h, see_through, check, crop, grow)
         return _run(url, graph, progress, timeout)

@@ -92,12 +92,17 @@ def require_nodes(url, *nodes):
 
 
 def upload_png(url, name, png_bytes):
-    """Put a PNG in ComfyUI's input folder (gimphoto/, overwritten each
-    run); returns the name LoadImage takes."""
+    """Put a PNG in ComfyUI's temp folder; returns the name LoadImage takes,
+    such as "gimphoto/<unique>-select.png [temp]".
+
+    Every upload has its own name: ComfyUI reads the file when the job
+    starts, so under a fixed name two programs at work got each other's
+    picture (seen 2026-12-17). ComfyUI empties the temp folder when it starts."""
     boundary = uuid.uuid4().hex
+    name = f"{uuid.uuid4().hex}-{name}"
     head = (
         f'--{boundary}\r\nContent-Disposition: form-data; name="subfolder"\r\n\r\ngimphoto\r\n'
-        f'--{boundary}\r\nContent-Disposition: form-data; name="overwrite"\r\n\r\ntrue\r\n'
+        f'--{boundary}\r\nContent-Disposition: form-data; name="type"\r\n\r\ntemp\r\n'
         f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{name}"\r\n'
         "Content-Type: image/png\r\n\r\n"
     ).encode()
@@ -105,7 +110,8 @@ def upload_png(url, name, png_bytes):
     reply = json.loads(
         _request(url + "/upload/image", body, {"Content-Type": "multipart/form-data; boundary=" + boundary})
     )
-    return f"{reply['subfolder']}/{reply['name']}" if reply.get("subfolder") else reply["name"]
+    path = f"{reply['subfolder']}/{reply['name']}" if reply.get("subfolder") else reply["name"]
+    return f"{path} [temp]" if reply.get("type") == "temp" else path
 
 
 def run(url, graph, progress=None, timeout=TIMEOUT):
